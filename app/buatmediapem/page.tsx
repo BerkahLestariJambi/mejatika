@@ -59,10 +59,8 @@ export default function StudioHybridPresenter() {
   const [showCamFrame, setShowCamFrame] = useState<boolean>(true);
   const streamRef = useRef<MediaStream | null>(null);
 
-  // State Mode Narasi Otomatis Aktivitas Kursor & Klik (Demo Aplikasi)
-  const [autoNarrateCursor, setAutoNarrateCursor] = useState<boolean>(true);
-  const [lastNarrationText, setLastNarrationText] = useState<string>("");
-  const lastSpokenRef = useRef<{ text: string; time: number }>({ text: "", time: 0 });
+  // Audio baca otomatis saat aktivitas kursor DIMATIKAN
+  const [autoNarrateCursor] = useState<boolean>(false);
   const clickEffectsRef = useRef<{ x: number; y: number; radius: number; alpha: number }[]>([]);
 
   const [pdfDoc, setPdfDoc] = useState<any>(null);
@@ -89,27 +87,18 @@ export default function StudioHybridPresenter() {
   const audioContextRef = useRef<AudioContext | null>(null);
   const audioDestinationRef = useRef<MediaStreamAudioDestinationNode | null>(null);
 
-  // Fungsi TTS Utama
-  const speakText = (text: string, isAutoCursor = false) => {
+  // TTS hanya dipakai jika tombol "Putar Voice" pada mode PDF-Animation diklik manual
+  const speakText = (text: string) => {
     if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
 
     const cleanText = text.replace(/[\r\n]+/g, ' ').replace(/[^\w\s.,?!áéíóúÁÉÍÓÚñÑ-]/gi, ' ').trim();
     if (!cleanText) return;
 
-    // Cegah spam audio yang sama dalam waktu 2.5 detik jika dari sorotan kursor
-    const now = Date.now();
-    if (isAutoCursor && lastSpokenRef.current.text === cleanText && now - lastSpokenRef.current.time < 2500) {
-      return;
-    }
-
-    lastSpokenRef.current = { text: cleanText, time: now };
-    setLastNarrationText(cleanText);
-
     window.speechSynthesis.cancel();
 
     const utterance = new SpeechSynthesisUtterance(cleanText);
     utterance.lang = "id-ID";
-    utterance.rate = 1.05;
+    utterance.rate = 0.95;
     utterance.pitch = 1.0;
 
     utterance.onstart = () => setIsSpeaking(true);
@@ -119,22 +108,13 @@ export default function StudioHybridPresenter() {
     window.speechSynthesis.speak(utterance);
   };
 
-  // Helper untuk otomatis membacakan fungsi saat kursor menyorot atau mengklik fitur
-  const handleFeatureHover = (description: string) => {
-    if (autoNarrateCursor) {
-      speakText(description, true);
-    }
-  };
-
-  const handleFeatureClick = (description: string, e?: React.MouseEvent) => {
+  // Efek visual lingkaran klik saja (tanpa suara otomatis)
+  const triggerClickRipple = (e?: React.MouseEvent) => {
     if (e && frameContainerRef.current) {
       const rect = frameContainerRef.current.getBoundingClientRect();
       const canvasX = (e.clientX - rect.left) * (1280 / rect.width);
       const canvasY = (e.clientY - rect.top) * (720 / rect.height);
       clickEffectsRef.current.push({ x: canvasX, y: canvasY, radius: 8, alpha: 1 });
-    }
-    if (autoNarrateCursor) {
-      speakText(description, false);
     }
   };
 
@@ -153,6 +133,7 @@ export default function StudioHybridPresenter() {
   };
 
   const [isSharing, setIsSharing] = useState(false);
+  const [shareErrorMsg, setShareErrorMsg] = useState<string | null>(null);
   const screenStreamRef = useRef<MediaStream | null>(null);
   const screenVideoRef = useRef<HTMLVideoElement | null>(null);
 
@@ -193,8 +174,7 @@ export default function StudioHybridPresenter() {
   useEffect(() => {
     if (sourceMode === 'pdf-animation') {
       triggerTextAnimation();
-      playCurrentSlideVoice();
-    } else if (!autoNarrateCursor) {
+    } else {
       stopVoice();
     }
   }, [textSlideIndex, sourceMode]);
@@ -280,12 +260,10 @@ export default function StudioHybridPresenter() {
     if (!isCamOn) {
       startCamera(selectedCamera);
       setShowCamFrame(true);
-      handleFeatureClick("Kamera diaktifkan dan ditampilkan di layar rekaman.");
     } else if (streamRef.current) {
       streamRef.current.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
       setIsCamOn(false);
-      handleFeatureClick("Kamera dimatikan.");
     }
   };
 
@@ -295,7 +273,6 @@ export default function StudioHybridPresenter() {
     if (nextState && !isCamOn) {
       startCamera(selectedCamera);
     }
-    handleFeatureClick(nextState ? "Frame kamera ditampilkan di layar." : "Frame kamera disembunyikan dari layar rekaman.");
   };
 
   const startCamera = async (deviceId?: string) => {
@@ -394,27 +371,44 @@ export default function StudioHybridPresenter() {
     };
   }, [pdfDoc, currentSlide, sourceMode]);
 
-  // Share Screen Browser / Tab / Jendela Aplikasi yang dipilih
+  // --- FUNGSI SHARE SCREEN BROWSER / JENDELA YANG DIPERBAIKI ---
   const startShareScreen = async () => {
+    setShareErrorMsg(null);
     try {
-      const stream = await navigator.mediaDevices.getDisplayMedia({
-        video: {
-          cursor: "always",
-        } as any,
-        audio: true, // Menangkap audio tab browser / sistem jika dicentang user
-      });
-      screenStreamRef.current = stream;
-      if (screenVideoRef.current) {
-        screenVideoRef.current.srcObject = stream;
-        await screenVideoRef.current.play();
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
+        setShareErrorMsg("Browser Anda tidak mendukung Share Screen atau halaman harus dibuka melalui HTTPS / localhost.");
+        return;
       }
+
+      // Gunakan constraint standar { video: true, audio: true } agar popup pilihan Tab Browser / Jendela / Layar selalu muncul di semua browser
+      const stream = await navigator.mediaDevices.getDisplayMedia({
+        video: true,
+        audio: true,
+      });
+
+      screenStreamRef.current = stream;
+
+      if (!screenVideoRef.current) {
+        screenVideoRef.current = document.createElement("video");
+        screenVideoRef.current.autoplay = true;
+        screenVideoRef.current.playsInline = true;
+        screenVideoRef.current.muted = true;
+      }
+
+      screenVideoRef.current.srcObject = stream;
+      await screenVideoRef.current.play();
+
       setIsSharing(true);
       setSourceMode('screen');
-      handleFeatureClick("Berbagi layar aktif. Silakan tunjukkan jendela aplikasi atau tab browser yang ingin diperkenalkan.");
 
-      stream.getVideoTracks()[0].onended = () => stopShareScreen();
-    } catch (err) {
+      stream.getVideoTracks()[0].onended = () => {
+        stopShareScreen();
+      };
+    } catch (err: any) {
       console.error("Gagal share screen:", err);
+      if (err?.name !== "NotAllowedError") {
+        setShareErrorMsg(`Gagal membuka pilihan layar: ${err?.message || "Izin ditolak"}`);
+      }
     }
   };
 
@@ -423,8 +417,10 @@ export default function StudioHybridPresenter() {
       screenStreamRef.current.getTracks().forEach(track => track.stop());
       screenStreamRef.current = null;
     }
+    if (screenVideoRef.current) {
+      screenVideoRef.current.srcObject = null;
+    }
     setIsSharing(false);
-    handleFeatureClick("Berbagi layar dihentikan.");
   };
 
   const handleBgImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -444,7 +440,6 @@ export default function StudioHybridPresenter() {
         bulletColor: "#f1f5f9",
         customImage: img
       });
-      handleFeatureClick("Latar belakang kustom berhasil diterapkan.");
     };
   };
 
@@ -465,7 +460,6 @@ export default function StudioHybridPresenter() {
       } else if (sourceMode === 'screen' && isSharing && screenVideoRef.current) {
         ctx.fillStyle = "#020617";
         ctx.fillRect(0, 0, 1280, 720);
-        // Menjaga rasio aspek video share screen agar tidak gepeng
         const vid = screenVideoRef.current;
         if (vid.videoWidth > 0 && vid.videoHeight > 0) {
           const scale = Math.min(1280 / vid.videoWidth, (720 - 36) / vid.videoHeight);
@@ -547,10 +541,10 @@ export default function StudioHybridPresenter() {
         ctx.font = "20px sans-serif";
         ctx.fillStyle = "#94a3b8";
         ctx.textAlign = "center";
-        ctx.fillText("Klik 'Pilih Jendela / Browser' di panel kanan untuk mulai merekam demo aplikasi", 640, 350);
+        ctx.fillText("Klik tombol '🖥️ Pilih Layar / Browser' di kiri atas untuk memilih jendela", 640, 350);
         ctx.font = "14px sans-serif";
         ctx.fillStyle = "#64748b";
-        ctx.fillText("Atau unggah dokumen PDF untuk presentasi slide", 640, 380);
+        ctx.fillText("Anda dapat memilih Tab Browser, Jendela Aplikasi, atau Seluruh Layar", 640, 380);
       }
 
       // Render Papan Tulis jika aktif
@@ -602,7 +596,7 @@ export default function StudioHybridPresenter() {
         ctx.restore();
       }
 
-      // Render Efek Lingkaran Klik Kursor di dalam rekaman
+      // Render Efek Lingkaran Klik Kursor (Visual tanpa suara)
       if (clickEffectsRef.current.length > 0) {
         clickEffectsRef.current.forEach((fx) => {
           ctx.save();
@@ -617,27 +611,6 @@ export default function StudioHybridPresenter() {
           fx.alpha -= 0.04;
         });
         clickEffectsRef.current = clickEffectsRef.current.filter((fx) => fx.alpha > 0);
-      }
-
-      // Render Subtitle / Caption Narasi Otomatis di bawah layar jika sedang berbicara
-      if (isSpeaking && lastNarrationText) {
-        const captionH = 44;
-        const captionY = 720 - 36 - captionH - 10;
-        ctx.save();
-        ctx.fillStyle = "rgba(2, 6, 23, 0.85)";
-        ctx.roundRect(140, captionY, 1000, captionH, 10);
-        ctx.fill();
-        ctx.strokeStyle = "rgba(59, 130, 246, 0.5)";
-        ctx.lineWidth = 1.5;
-        ctx.stroke();
-
-        ctx.font = "600 15px sans-serif";
-        ctx.fillStyle = "#e0f2fe";
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        const shortCaption = lastNarrationText.length > 95 ? lastNarrationText.substring(0, 95) + "..." : lastNarrationText;
-        ctx.fillText(`🔊 ${shortCaption}`, 640, captionY + captionH / 2);
-        ctx.restore();
       }
 
       // Footer
@@ -660,7 +633,7 @@ export default function StudioHybridPresenter() {
 
     loopId = requestAnimationFrame(renderStudioFrame);
     return () => cancelAnimationFrame(loopId);
-  }, [sourceMode, pdfDoc, isSharing, showWhiteboard, isCamOn, showCamFrame, animatedSlides, textSlideIndex, activeTheme, isSpeaking, lastNarrationText]);
+  }, [sourceMode, pdfDoc, isSharing, showWhiteboard, isCamOn, showCamFrame, animatedSlides, textSlideIndex, activeTheme]);
 
   const saveToIndexedDB = (id: string, blob: Blob, timestamp: string) => {
     const request = indexedDB.open(DB_NAME, DB_VERSION);
@@ -764,10 +737,6 @@ export default function StudioHybridPresenter() {
         setAnimatedSlides(extractedSlides);
         setTextSlideIndex(0);
         setSourceMode('pdf-animation');
-        setTimeout(() => {
-          const firstSlide = extractedSlides[0];
-          speakText(`${firstSlide.title}. ${firstSlide.subtitle}. ${firstSlide.bullets.join(". ")}`);
-        }, 300);
       } else {
         setSourceMode('pdf');
       }
@@ -853,22 +822,16 @@ export default function StudioHybridPresenter() {
 
       canvasStream.getVideoTracks().forEach((track) => outputStream.addTrack(track));
 
-      // Setup Audio Mixer lewat Web Audio API
+      // Setup Audio Mixer lewat Web Audio API (Mikrofon + Audio Tab/Jendela Share Screen)
       const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
       const audioCtx = new AudioCtx();
       const dest = audioCtx.createMediaStreamDestination();
       audioContextRef.current = audioCtx;
       audioDestinationRef.current = dest;
 
-      // 1. Ambil Mic (termasuk menangkap suara speaker/TTS jika menggunakan speaker/stereo mix)
+      // 1. Ambil Mic
       try {
-        const micStream = await navigator.mediaDevices.getUserMedia({
-          audio: {
-            echoCancellation: false, // Dimatikan agar suara TTS dari speaker ikut tertangkap jelas jika tanpa headset
-            noiseSuppression: false,
-            autoGainControl: true,
-          }
-        });
+        const micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
         const micSource = audioCtx.createMediaStreamSource(micStream);
         micSource.connect(dest);
       } catch (err) {
@@ -939,9 +902,6 @@ export default function StudioHybridPresenter() {
 
       mediaRecorder.start(1000);
       setRecording(true);
-      if (autoNarrateCursor) {
-        speakText("Perekaman video demo aplikasi dimulai.");
-      }
     } catch (err) {
       console.error("Gagal memulai rekaman:", err);
     }
@@ -956,49 +916,53 @@ export default function StudioHybridPresenter() {
       <header className="w-full max-w-7xl flex flex-wrap justify-between items-center mb-6 border-b border-slate-800 pb-4 gap-3">
         <div>
           <h1 className="text-2xl font-extrabold text-blue-400">Studio Presentasi & Demo Aplikasi Pro</h1>
-          <p className="text-xs text-slate-400 mt-1">Rekam jendela browser/aplikasi dengan narasi audio otomatis pada setiap aktivitas kursor.</p>
+          <p className="text-xs text-slate-400 mt-1">Rekam tab browser, jendela aplikasi, atau presentasi PDF dengan kontrol kamera fleksibel.</p>
         </div>
 
-        {/* Quick Toggle Bar di Header */}
-        <div className="flex items-center gap-2 bg-slate-950 p-2 rounded-xl border border-slate-800">
+        {/* Kontrol Cepat Header */}
+        <div className="flex flex-wrap items-center gap-2 bg-slate-950 p-2 rounded-xl border border-slate-800">
+          {!isSharing ? (
+            <button
+              onClick={startShareScreen}
+              className="px-3 py-1.5 rounded-lg text-xs font-bold bg-sky-600 hover:bg-sky-500 text-white transition flex items-center gap-1.5 shadow"
+            >
+              🖥️ Pilih Share Screen (Browser / Jendela)
+            </button>
+          ) : (
+            <button
+              onClick={stopShareScreen}
+              className="px-3 py-1.5 rounded-lg text-xs font-bold bg-red-600 hover:bg-red-500 text-white transition flex items-center gap-1.5 shadow"
+            >
+              ⏹ Stop Share Screen
+            </button>
+          )}
+
           <button
-            onMouseEnter={() => handleFeatureHover("Tombol untuk menampilkan atau menyembunyikan frame kamera dari layar rekaman.")}
-            onClick={(e) => { toggleCamFrameVisibility(); handleFeatureClick("", e); }}
+            onClick={toggleCamFrameVisibility}
             className={`px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 ${
               showCamFrame && isCamOn
-                ? "bg-sky-600 text-white"
+                ? "bg-emerald-600 text-white hover:bg-emerald-500"
                 : "bg-slate-800 text-slate-300 hover:bg-slate-700"
             }`}
           >
             {showCamFrame && isCamOn ? "👁️ Frame Kamera: TAMPIL" : "🙈 Frame Kamera: SEMBUNYI"}
           </button>
-
-          <button
-            onMouseEnter={() => handleFeatureHover("Mengaktifkan atau mematikan suara narasi otomatis saat kursor menyorot atau mengklik fitur.")}
-            onClick={(e) => {
-              const next = !autoNarrateCursor;
-              setAutoNarrateCursor(next);
-              if (next) speakText("Mode narasi otomatis sorotan kursor diaktifkan.");
-              else stopVoice();
-              handleFeatureClick("", e);
-            }}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 ${
-              autoNarrateCursor
-                ? "bg-emerald-600 text-white"
-                : "bg-slate-800 text-slate-400 hover:bg-slate-700"
-            }`}
-          >
-            {autoNarrateCursor ? "🗣️ Narasi Kursor: ON" : "🔇 Narasi Kursor: OFF"}
-          </button>
         </div>
       </header>
+
+      {shareErrorMsg && (
+        <div className="w-full max-w-7xl mb-4 p-3 bg-red-950/80 border border-red-700 rounded-xl text-xs text-red-300 flex justify-between items-center">
+          <span>⚠️ {shareErrorMsg}</span>
+          <button onClick={() => setShareErrorMsg(null)} className="text-red-400 font-bold px-2">✕</button>
+        </div>
+      )}
 
       <div className="w-full max-w-7xl flex flex-col gap-4">
         <div
           ref={frameContainerRef}
           onClick={(e) => {
             if (sourceMode === 'screen' && isSharing) {
-              handleFeatureClick("Menyorot dan mengklik area aplikasi yang sedang ditampilkan.", e);
+              triggerClickRipple(e);
             }
           }}
           className="relative w-full aspect-video bg-slate-950 rounded-2xl overflow-hidden border-2 border-slate-700 shadow-2xl flex items-center justify-center"
@@ -1008,8 +972,7 @@ export default function StudioHybridPresenter() {
           {sourceMode === 'pdf' && pdfDoc && (
             <div className="absolute bottom-12 left-1/2 transform -translate-x-1/2 z-30 bg-slate-900/90 border border-slate-700 backdrop-blur px-4 py-1.5 rounded-xl flex items-center gap-3 shadow-2xl">
               <button
-                onMouseEnter={() => handleFeatureHover("Tombol halaman sebelumnya.")}
-                onClick={(e) => { setCurrentSlide((p) => Math.max(1, p - 1)); handleFeatureClick("Pindah ke halaman sebelumnya.", e); }}
+                onClick={() => setCurrentSlide((p) => Math.max(1, p - 1))}
                 disabled={currentSlide === 1}
                 className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 disabled:opacity-40 rounded-lg text-[11px]"
               >
@@ -1017,8 +980,7 @@ export default function StudioHybridPresenter() {
               </button>
               <span className="text-[11px] font-mono font-semibold text-blue-400">{currentSlide} / {totalPages}</span>
               <button
-                onMouseEnter={() => handleFeatureHover("Tombol halaman berikutnya.")}
-                onClick={(e) => { setCurrentSlide((p) => Math.min(totalPages, p + 1)); handleFeatureClick("Pindah ke halaman berikutnya.", e); }}
+                onClick={() => setCurrentSlide((p) => Math.min(totalPages, p + 1))}
                 disabled={currentSlide === totalPages}
                 className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 disabled:opacity-40 rounded-lg text-[11px]"
               >
@@ -1030,8 +992,7 @@ export default function StudioHybridPresenter() {
           {sourceMode === 'pdf-animation' && (
             <div className="absolute bottom-12 left-1/2 transform -translate-x-1/2 z-30 bg-slate-900/90 border border-slate-700 backdrop-blur px-4 py-1.5 rounded-xl flex items-center gap-3 shadow-2xl">
               <button
-                onMouseEnter={() => handleFeatureHover("Kembali ke slide sebelumnya.")}
-                onClick={(e) => { setTextSlideIndex(p => Math.max(0, p - 1)); handleFeatureClick("Slide sebelumnya.", e); }}
+                onClick={() => setTextSlideIndex(p => Math.max(0, p - 1))}
                 disabled={textSlideIndex === 0}
                 className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 disabled:opacity-40 rounded-lg text-[11px]"
               >
@@ -1039,8 +1000,7 @@ export default function StudioHybridPresenter() {
               </button>
               <span className="text-[11px] font-mono font-semibold text-indigo-400">Slide {textSlideIndex + 1} / {animatedSlides.length}</span>
               <button
-                onMouseEnter={() => handleFeatureHover("Mengulang animasi teks slide.")}
-                onClick={(e) => { triggerTextAnimation(); handleFeatureClick("Mengulang animasi teks.", e); }}
+                onClick={triggerTextAnimation}
                 className="px-2 py-1 bg-blue-600 hover:bg-blue-500 rounded-lg text-[10px] font-bold"
               >
                 🔄 Replay
@@ -1053,8 +1013,7 @@ export default function StudioHybridPresenter() {
               )}
 
               <button
-                onMouseEnter={() => handleFeatureHover("Lanjut ke slide berikutnya.")}
-                onClick={(e) => { setTextSlideIndex(p => Math.min(animatedSlides.length - 1, p + 1)); handleFeatureClick("Slide berikutnya.", e); }}
+                onClick={() => setTextSlideIndex(p => Math.min(animatedSlides.length - 1, p + 1))}
                 disabled={textSlideIndex === animatedSlides.length - 1}
                 className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 disabled:opacity-40 rounded-lg text-[11px]"
               >
@@ -1066,7 +1025,6 @@ export default function StudioHybridPresenter() {
           {/* Panel Kontrol Kanan */}
           <div className="absolute right-0 top-0 bottom-0 z-40 transition-transform duration-300 flex items-center h-full" style={{ transform: isToolbarVisible ? "translateX(0)" : "translateX(calc(100% - 14px))" }}>
             <button
-              onMouseEnter={() => handleFeatureHover("Tombol untuk membuka atau menutup panel kontrol samping.")}
               onClick={() => setIsToolbarVisible(!isToolbarVisible)}
               className="bg-slate-800 border-2 border-r-0 border-slate-600 w-7 h-20 rounded-l-xl flex items-center justify-center text-xs text-blue-400 font-bold"
             >
@@ -1082,22 +1040,19 @@ export default function StudioHybridPresenter() {
                   <span className="text-[9px] text-slate-400 font-bold uppercase px-1">Pilih Sumber Tampilan:</span>
                   <div className="grid grid-cols-3 gap-1">
                     <button
-                      onMouseEnter={() => handleFeatureHover("Mode berbagi layar jendela aplikasi atau tab browser.")}
-                      onClick={(e) => { setSourceMode('screen'); handleFeatureClick("Memilih mode berbagi layar aplikasi.", e); }}
+                      onClick={() => setSourceMode('screen')}
                       className={`py-1 text-[10px] text-center font-bold rounded transition-all ${sourceMode === 'screen' ? 'bg-blue-600 text-white shadow' : 'bg-slate-800 text-slate-400 hover:bg-slate-700'}`}
                     >
                       🖥️ Layar
                     </button>
                     <button
-                      onMouseEnter={() => handleFeatureHover("Mode presentasi dokumen PDF.")}
-                      onClick={(e) => { setSourceMode('pdf'); handleFeatureClick("Memilih mode presentasi PDF.", e); }}
+                      onClick={() => setSourceMode('pdf')}
                       className={`py-1 text-[10px] text-center font-bold rounded transition-all ${sourceMode === 'pdf' ? 'bg-blue-600 text-white shadow' : 'bg-slate-800 text-slate-400 hover:bg-slate-700'}`}
                     >
                       📄 PDF
                     </button>
                     <button
-                      onMouseEnter={() => handleFeatureHover("Mode animasi teks otomatis dari PDF.")}
-                      onClick={(e) => { setSourceMode('pdf-animation'); handleFeatureClick("Memilih mode animasi teks.", e); }}
+                      onClick={() => setSourceMode('pdf-animation')}
                       className={`py-1 text-[10px] text-center font-bold rounded transition-all ${sourceMode === 'pdf-animation' ? 'bg-indigo-600 text-white shadow' : 'bg-slate-800 text-slate-400 hover:bg-slate-700'}`}
                     >
                       ✨ Teks
@@ -1110,7 +1065,6 @@ export default function StudioHybridPresenter() {
                         <span className="text-[9px] text-sky-400 font-semibold">Bagikan Browser / Jendela:</span>
                         {!isSharing ? (
                           <button
-                            onMouseEnter={() => handleFeatureHover("Klik untuk memilih tab browser atau jendela aplikasi yang akan direkam.")}
                             onClick={startShareScreen}
                             className="w-full py-2 bg-sky-600 hover:bg-sky-500 font-bold rounded text-[10px] text-white shadow"
                           >
@@ -1118,7 +1072,6 @@ export default function StudioHybridPresenter() {
                           </button>
                         ) : (
                           <button
-                            onMouseEnter={() => handleFeatureHover("Klik untuk menghentikan berbagi layar.")}
                             onClick={stopShareScreen}
                             className="w-full py-1.5 bg-red-950 text-red-400 border border-red-800 font-bold rounded text-[10px]"
                           >
@@ -1132,7 +1085,6 @@ export default function StudioHybridPresenter() {
                         <input
                           type="file"
                           accept="application/pdf"
-                          onMouseEnter={() => handleFeatureHover("Pilih file PDF dari perangkat Anda.")}
                           onChange={handleFileUpload}
                           className="text-[9px] text-slate-400 cursor-pointer w-full"
                         />
@@ -1148,8 +1100,7 @@ export default function StudioHybridPresenter() {
                       {STUDIO_THEMES.map((theme) => (
                         <button
                           key={theme.id}
-                          onMouseEnter={() => handleFeatureHover(`Tema warna ${theme.name}.`)}
-                          onClick={(e) => { setActiveTheme(theme); handleFeatureClick(`Menerapkan tema ${theme.name}.`, e); }}
+                          onClick={() => setActiveTheme(theme)}
                           style={{ borderColor: activeTheme.id === theme.id ? theme.accentColor : "transparent" }}
                           className={`p-1.5 rounded border text-[10px] font-semibold text-left transition-all bg-slate-900 hover:bg-slate-800 ${activeTheme.id === theme.id ? 'text-white border-2' : 'text-slate-400'}`}
                         >
@@ -1173,7 +1124,6 @@ export default function StudioHybridPresenter() {
                   <label className="text-[9px] text-slate-400 font-bold uppercase">Kamera & Frame:</label>
                   <select
                     value={selectedCamera}
-                    onMouseEnter={() => handleFeatureHover("Pilih perangkat kamera yang digunakan.")}
                     onChange={(e) => handleCameraChange(e.target.value)}
                     className="w-full py-1 px-2 bg-slate-950 text-slate-300 border border-slate-800 rounded text-[10px] font-medium focus:outline-none focus:border-blue-500 cursor-pointer"
                   >
@@ -1184,7 +1134,6 @@ export default function StudioHybridPresenter() {
 
                   <div className="grid grid-cols-2 gap-1.5">
                     <button
-                      onMouseEnter={() => handleFeatureHover("Menyalakan atau mematikan perangkat kamera.")}
                       onClick={toggleCamera}
                       className={`py-2 px-2 rounded-lg text-[10px] font-bold transition-all ${isCamOn ? "bg-emerald-600 text-white hover:bg-emerald-500" : "bg-red-950 border border-red-700 text-red-400 hover:bg-red-900"}`}
                     >
@@ -1192,7 +1141,6 @@ export default function StudioHybridPresenter() {
                     </button>
 
                     <button
-                      onMouseEnter={() => handleFeatureHover("Menampilkan atau menyembunyikan bingkai kamera pada hasil video rekaman.")}
                       onClick={toggleCamFrameVisibility}
                       className={`py-2 px-2 rounded-lg text-[10px] font-bold transition-all ${showCamFrame ? "bg-sky-600 text-white hover:bg-sky-500" : "bg-slate-800 border border-slate-600 text-slate-300 hover:bg-slate-700"}`}
                     >
@@ -1203,12 +1151,7 @@ export default function StudioHybridPresenter() {
 
                 {/* Papan Tulis */}
                 <button
-                  onMouseEnter={() => handleFeatureHover("Membuka atau menutup papan tulis interaktif untuk mencoret layar.")}
-                  onClick={(e) => {
-                    const next = !showWhiteboard;
-                    setShowWhiteboard(next);
-                    handleFeatureClick(next ? "Papan tulis interaktif dibuka." : "Papan tulis interaktif ditutup.", e);
-                  }}
+                  onClick={() => setShowWhiteboard(!showWhiteboard)}
                   className={`py-2 px-2 rounded-lg font-semibold border text-[11px] flex items-center justify-center gap-1.5 ${showWhiteboard ? "bg-amber-600 border-amber-400 text-white" : "bg-slate-800 border-slate-700 text-slate-300"}`}
                 >
                   {showWhiteboard ? "Papan Tulis: AKTIF" : "✏️ Buka Papan Tulis"}
@@ -1218,23 +1161,20 @@ export default function StudioHybridPresenter() {
                   <div className="flex flex-col gap-1.5 bg-slate-950 p-2 rounded-lg border border-amber-500/30">
                     <div className="flex gap-1 justify-center">
                       <button
-                        onMouseEnter={() => handleFeatureHover("Alat spidol untuk menggambar.")}
-                        onClick={() => { setIsEraser(false); handleFeatureClick("Mode spidol aktif."); }}
+                        onClick={() => setIsEraser(false)}
                         className={`px-2 py-0.5 rounded text-[9px] font-bold ${!isEraser ? "bg-amber-500 text-slate-950" : "bg-slate-800 text-slate-400"}`}
                       >
                         Spidol
                       </button>
                       <button
-                        onMouseEnter={() => handleFeatureHover("Alat penghapus coretan.")}
-                        onClick={() => { setIsEraser(true); handleFeatureClick("Mode penghapus aktif."); }}
+                        onClick={() => setIsEraser(true)}
                         className={`px-2 py-0.5 rounded text-[9px] font-bold ${isEraser ? "bg-amber-500 text-slate-950" : "bg-slate-800 text-slate-400"}`}
                       >
                         Hapus
                       </button>
                     </div>
                     <button
-                      onMouseEnter={() => handleFeatureHover("Membersihkan seluruh coretan pada papan tulis.")}
-                      onClick={() => { whiteboardCanvasRef.current?.getContext("2d")?.clearRect(0, 0, 1280, 720); handleFeatureClick("Papan tulis dibersihkan."); }}
+                      onClick={() => whiteboardCanvasRef.current?.getContext("2d")?.clearRect(0, 0, 1280, 720)}
                       className="w-full py-0.5 bg-red-950/40 text-red-400 text-[9px] rounded border border-red-900/30"
                     >
                       Reset Halaman
@@ -1280,7 +1220,6 @@ export default function StudioHybridPresenter() {
           {isCamOn && showCamFrame && (
             <div
               onMouseDown={(e) => handleMouseDown("cam", e)}
-              onMouseEnter={() => handleFeatureHover("Frame kamera presenter. Dapat digeser posisinya.")}
               style={{ left: `${(camPos.x / 1280) * 100}%`, top: `${(camPos.y / 720) * 100}%`, width: `${(CAM_WIDTH / 1280) * 100}%`, height: `${(CAM_HEIGHT / 720) * 100}%` }}
               className="absolute z-20 cursor-move border-2 border-sky-400 rounded-2xl overflow-hidden shadow-2xl bg-slate-950 flex flex-col justify-center items-center"
             >
@@ -1290,27 +1229,40 @@ export default function StudioHybridPresenter() {
             </div>
           )}
 
-          {/* Tombol Mulai / Selesai Rekam */}
-          <div className="absolute top-4 left-4 z-30 flex items-center gap-2">
+          {/* Baris Tombol Utama di Pojok Kiri Atas Layar */}
+          <div className="absolute top-4 left-4 z-30 flex flex-wrap items-center gap-2">
             {!recording ? (
               <button
-                onMouseEnter={() => handleFeatureHover("Mulai merekam layar presentasi atau demo aplikasi beserta suara.")}
                 onClick={startRecording}
-                className="px-4 py-2 bg-red-600 text-white font-bold rounded-xl text-xs flex items-center gap-2 transition hover:bg-red-500 shadow-md"
+                className="px-4 py-2 bg-red-600 text-white font-bold rounded-xl text-xs flex items-center gap-2 transition hover:bg-red-500 shadow-lg"
               >
                 🔴 Mulai Rekam Video
               </button>
             ) : (
               <button
-                onMouseEnter={() => handleFeatureHover("Hentikan perekaman dan simpan hasil video.")}
                 onClick={() => {
-                  if (autoNarrateCursor) speakText("Perekaman video selesai dan disimpan.");
                   mediaRecorderRef.current?.stop();
                   setRecording(false);
                 }}
-                className="px-4 py-2 bg-slate-900 text-red-400 border border-red-500 font-bold rounded-xl text-xs transition hover:bg-slate-800 animate-pulse"
+                className="px-4 py-2 bg-slate-900 text-red-400 border border-red-500 font-bold rounded-xl text-xs transition hover:bg-slate-800 animate-pulse shadow-lg"
               >
                 ⏹ Selesai Rekam
+              </button>
+            )}
+
+            {!isSharing ? (
+              <button
+                onClick={startShareScreen}
+                className="px-4 py-2 bg-sky-600 text-white font-bold rounded-xl text-xs flex items-center gap-2 transition hover:bg-sky-500 shadow-lg"
+              >
+                🖥️ Pilih Layar / Browser
+              </button>
+            ) : (
+              <button
+                onClick={stopShareScreen}
+                className="px-4 py-2 bg-slate-900 text-sky-400 border border-sky-500 font-bold rounded-xl text-xs flex items-center gap-2 transition hover:bg-slate-800 shadow-lg"
+              >
+                🔄 Ganti / Stop Layar
               </button>
             )}
           </div>
