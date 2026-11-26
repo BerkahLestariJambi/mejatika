@@ -59,8 +59,7 @@ export default function StudioHybridPresenter() {
   const [showCamFrame, setShowCamFrame] = useState<boolean>(true);
   const streamRef = useRef<MediaStream | null>(null);
 
-  // Audio baca otomatis saat aktivitas kursor DIMATIKAN
-  const [autoNarrateCursor] = useState<boolean>(false);
+  // Efek visual lingkaran klik saja (tanpa suara otomatis)
   const clickEffectsRef = useRef<{ x: number; y: number; radius: number; alpha: number }[]>([]);
 
   const [pdfDoc, setPdfDoc] = useState<any>(null);
@@ -108,7 +107,6 @@ export default function StudioHybridPresenter() {
     window.speechSynthesis.speak(utterance);
   };
 
-  // Efek visual lingkaran klik saja (tanpa suara otomatis)
   const triggerClickRipple = (e?: React.MouseEvent) => {
     if (e && frameContainerRef.current) {
       const rect = frameContainerRef.current.getBoundingClientRect();
@@ -150,7 +148,7 @@ export default function StudioHybridPresenter() {
 
   const CAM_WIDTH = 320;
   const CAM_HEIGHT = 240;
-  const [camPos, setCamPos] = useState({ x: 920, y: 430 });
+  const [camPos, setCamPos] = useState({ x: 920, y: 440 });
   const [isDraggingCam, setIsDraggingCam] = useState(false);
 
   const dragStartRef = useRef({ x: 0, y: 0 });
@@ -371,7 +369,6 @@ export default function StudioHybridPresenter() {
     };
   }, [pdfDoc, currentSlide, sourceMode]);
 
-  // --- FUNGSI SHARE SCREEN BROWSER / JENDELA YANG DIPERBAIKI ---
   const startShareScreen = async () => {
     setShareErrorMsg(null);
     try {
@@ -380,7 +377,6 @@ export default function StudioHybridPresenter() {
         return;
       }
 
-      // Gunakan constraint standar { video: true, audio: true } agar popup pilihan Tab Browser / Jendela / Layar selalu muncul di semua browser
       const stream = await navigator.mediaDevices.getDisplayMedia({
         video: true,
         audio: true,
@@ -462,14 +458,14 @@ export default function StudioHybridPresenter() {
         ctx.fillRect(0, 0, 1280, 720);
         const vid = screenVideoRef.current;
         if (vid.videoWidth > 0 && vid.videoHeight > 0) {
-          const scale = Math.min(1280 / vid.videoWidth, (720 - 36) / vid.videoHeight);
+          const scale = Math.min(1280 / vid.videoWidth, 720 / vid.videoHeight);
           const drawW = vid.videoWidth * scale;
           const drawH = vid.videoHeight * scale;
           const offsetX = (1280 - drawW) / 2;
-          const offsetY = ((720 - 36) - drawH) / 2;
+          const offsetY = (720 - drawH) / 2;
           ctx.drawImage(vid, offsetX, offsetY, drawW, drawH);
         } else {
-          ctx.drawImage(vid, 0, 0, 1280, 720 - 36);
+          ctx.drawImage(vid, 0, 0, 1280, 720);
         }
       } else if (sourceMode === 'pdf-animation') {
         if (activeTheme.id === "custom-image" && activeTheme.customImage) {
@@ -612,21 +608,6 @@ export default function StudioHybridPresenter() {
         });
         clickEffectsRef.current = clickEffectsRef.current.filter((fx) => fx.alpha > 0);
       }
-
-      // Footer
-      const footerH = 36;
-      ctx.fillStyle = "#020617";
-      ctx.fillRect(0, 720 - footerH, 1280, footerH);
-
-      ctx.font = "bold 13px sans-serif";
-      ctx.fillStyle = "#f8fafc";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText(
-        "Aplikasi Gratis Karya Siswa Sanpio Peminatan Informatika",
-        640,
-        720 - (footerH / 2)
-      );
 
       loopId = requestAnimationFrame(renderStudioFrame);
     };
@@ -879,396 +860,4 @@ export default function StudioHybridPresenter() {
         clearInterval(forceRenderInterval);
 
         const isMp4 = selectedMimeType.includes("mp4");
-        const finalType = isMp4 ? "video/mp4" : "video/webm";
-        const blob = new Blob(chunksRef.current, { type: finalType });
-
-        if (blob.size < 1000) return;
-
-        const ts = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-        const recordId = `rec-${Date.now()}`;
-
-        saveToIndexedDB(recordId, blob, ts);
-        setRecordingsList((prev) => [
-          {
-            id: recordId,
-            blob,
-            url: URL.createObjectURL(blob),
-            timestamp: ts,
-            uploadStatus: "idle",
-          },
-          ...prev,
-        ]);
-      };
-
-      mediaRecorder.start(1000);
-      setRecording(true);
-    } catch (err) {
-      console.error("Gagal memulai rekaman:", err);
-    }
-  };
-
-  return (
-    <main
-      onMouseMove={handleMouseMove}
-      onMouseUp={() => { setIsDraggingWb(false); setIsDraggingCam(false); }}
-      className="min-h-screen bg-slate-900 text-white p-6 flex flex-col items-center select-none overflow-x-hidden font-sans w-full"
-    >
-      <header className="w-full max-w-7xl flex flex-wrap justify-between items-center mb-6 border-b border-slate-800 pb-4 gap-3">
-        <div>
-          <h1 className="text-2xl font-extrabold text-blue-400">Studio Presentasi & Demo Aplikasi Pro</h1>
-          <p className="text-xs text-slate-400 mt-1">Rekam tab browser, jendela aplikasi, atau presentasi PDF dengan kontrol kamera fleksibel.</p>
-        </div>
-
-        {/* Kontrol Cepat Header */}
-        <div className="flex flex-wrap items-center gap-2 bg-slate-950 p-2 rounded-xl border border-slate-800">
-          {!isSharing ? (
-            <button
-              onClick={startShareScreen}
-              className="px-3 py-1.5 rounded-lg text-xs font-bold bg-sky-600 hover:bg-sky-500 text-white transition flex items-center gap-1.5 shadow"
-            >
-              🖥️ Pilih Share Screen (Browser / Jendela)
-            </button>
-          ) : (
-            <button
-              onClick={stopShareScreen}
-              className="px-3 py-1.5 rounded-lg text-xs font-bold bg-red-600 hover:bg-red-500 text-white transition flex items-center gap-1.5 shadow"
-            >
-              ⏹ Stop Share Screen
-            </button>
-          )}
-
-          <button
-            onClick={toggleCamFrameVisibility}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 ${
-              showCamFrame && isCamOn
-                ? "bg-emerald-600 text-white hover:bg-emerald-500"
-                : "bg-slate-800 text-slate-300 hover:bg-slate-700"
-            }`}
-          >
-            {showCamFrame && isCamOn ? "👁️ Frame Kamera: TAMPIL" : "🙈 Frame Kamera: SEMBUNYI"}
-          </button>
-        </div>
-      </header>
-
-      {shareErrorMsg && (
-        <div className="w-full max-w-7xl mb-4 p-3 bg-red-950/80 border border-red-700 rounded-xl text-xs text-red-300 flex justify-between items-center">
-          <span>⚠️ {shareErrorMsg}</span>
-          <button onClick={() => setShareErrorMsg(null)} className="text-red-400 font-bold px-2">✕</button>
-        </div>
-      )}
-
-      <div className="w-full max-w-7xl flex flex-col gap-4">
-        <div
-          ref={frameContainerRef}
-          onClick={(e) => {
-            if (sourceMode === 'screen' && isSharing) {
-              triggerClickRipple(e);
-            }
-          }}
-          className="relative w-full aspect-video bg-slate-950 rounded-2xl overflow-hidden border-2 border-slate-700 shadow-2xl flex items-center justify-center"
-        >
-          <canvas ref={mainCanvasRef} width={1280} height={720} className="w-full h-full object-contain pointer-events-none" />
-
-          {sourceMode === 'pdf' && pdfDoc && (
-            <div className="absolute bottom-12 left-1/2 transform -translate-x-1/2 z-30 bg-slate-900/90 border border-slate-700 backdrop-blur px-4 py-1.5 rounded-xl flex items-center gap-3 shadow-2xl">
-              <button
-                onClick={() => setCurrentSlide((p) => Math.max(1, p - 1))}
-                disabled={currentSlide === 1}
-                className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 disabled:opacity-40 rounded-lg text-[11px]"
-              >
-                ◀ Prev
-              </button>
-              <span className="text-[11px] font-mono font-semibold text-blue-400">{currentSlide} / {totalPages}</span>
-              <button
-                onClick={() => setCurrentSlide((p) => Math.min(totalPages, p + 1))}
-                disabled={currentSlide === totalPages}
-                className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 disabled:opacity-40 rounded-lg text-[11px]"
-              >
-                Next ▶
-              </button>
-            </div>
-          )}
-
-          {sourceMode === 'pdf-animation' && (
-            <div className="absolute bottom-12 left-1/2 transform -translate-x-1/2 z-30 bg-slate-900/90 border border-slate-700 backdrop-blur px-4 py-1.5 rounded-xl flex items-center gap-3 shadow-2xl">
-              <button
-                onClick={() => setTextSlideIndex(p => Math.max(0, p - 1))}
-                disabled={textSlideIndex === 0}
-                className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 disabled:opacity-40 rounded-lg text-[11px]"
-              >
-                ◀ Prev
-              </button>
-              <span className="text-[11px] font-mono font-semibold text-indigo-400">Slide {textSlideIndex + 1} / {animatedSlides.length}</span>
-              <button
-                onClick={triggerTextAnimation}
-                className="px-2 py-1 bg-blue-600 hover:bg-blue-500 rounded-lg text-[10px] font-bold"
-              >
-                🔄 Replay
-              </button>
-
-              {!isSpeaking ? (
-                <button onClick={playCurrentSlideVoice} className="px-2 py-1 bg-emerald-600 hover:bg-emerald-500 rounded-lg text-[10px] font-bold">🔊 Putar Voice</button>
-              ) : (
-                <button onClick={stopVoice} className="px-2 py-1 bg-red-600 hover:bg-red-500 rounded-lg text-[10px] font-bold">⏹️ Stop Voice</button>
-              )}
-
-              <button
-                onClick={() => setTextSlideIndex(p => Math.min(animatedSlides.length - 1, p + 1))}
-                disabled={textSlideIndex === animatedSlides.length - 1}
-                className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 disabled:opacity-40 rounded-lg text-[11px]"
-              >
-                Next ▶
-              </button>
-            </div>
-          )}
-
-          {/* Panel Kontrol Kanan */}
-          <div className="absolute right-0 top-0 bottom-0 z-40 transition-transform duration-300 flex items-center h-full" style={{ transform: isToolbarVisible ? "translateX(0)" : "translateX(calc(100% - 14px))" }}>
-            <button
-              onClick={() => setIsToolbarVisible(!isToolbarVisible)}
-              className="bg-slate-800 border-2 border-r-0 border-slate-600 w-7 h-20 rounded-l-xl flex items-center justify-center text-xs text-blue-400 font-bold"
-            >
-              {isToolbarVisible ? "▶" : "◀"}
-            </button>
-
-            <div className="bg-slate-900/95 border-l border-slate-700 backdrop-blur rounded-l-2xl flex flex-col w-64 h-full shadow-2xl text-xs overflow-hidden">
-              <div className="p-3 bg-slate-950/60 border-b border-slate-800 text-[11px] font-bold text-slate-300 text-center uppercase tracking-wider">⚙️ Panel Kontrol</div>
-
-              <div className="p-3 flex flex-col gap-4 flex-1 overflow-y-auto custom-scrollbar">
-                {/* Sumber Materi / Share Screen */}
-                <div className="bg-slate-950 p-1.5 rounded-xl border border-slate-800 flex flex-col gap-2">
-                  <span className="text-[9px] text-slate-400 font-bold uppercase px-1">Pilih Sumber Tampilan:</span>
-                  <div className="grid grid-cols-3 gap-1">
-                    <button
-                      onClick={() => setSourceMode('screen')}
-                      className={`py-1 text-[10px] text-center font-bold rounded transition-all ${sourceMode === 'screen' ? 'bg-blue-600 text-white shadow' : 'bg-slate-800 text-slate-400 hover:bg-slate-700'}`}
-                    >
-                      🖥️ Layar
-                    </button>
-                    <button
-                      onClick={() => setSourceMode('pdf')}
-                      className={`py-1 text-[10px] text-center font-bold rounded transition-all ${sourceMode === 'pdf' ? 'bg-blue-600 text-white shadow' : 'bg-slate-800 text-slate-400 hover:bg-slate-700'}`}
-                    >
-                      📄 PDF
-                    </button>
-                    <button
-                      onClick={() => setSourceMode('pdf-animation')}
-                      className={`py-1 text-[10px] text-center font-bold rounded transition-all ${sourceMode === 'pdf-animation' ? 'bg-indigo-600 text-white shadow' : 'bg-slate-800 text-slate-400 hover:bg-slate-700'}`}
-                    >
-                      ✨ Teks
-                    </button>
-                  </div>
-
-                  <div className="p-2 bg-slate-900 rounded-lg border border-slate-800 mt-1">
-                    {sourceMode === 'screen' ? (
-                      <div className="flex flex-col gap-1.5">
-                        <span className="text-[9px] text-sky-400 font-semibold">Bagikan Browser / Jendela:</span>
-                        {!isSharing ? (
-                          <button
-                            onClick={startShareScreen}
-                            className="w-full py-2 bg-sky-600 hover:bg-sky-500 font-bold rounded text-[10px] text-white shadow"
-                          >
-                            🖥️ Pilih Jendela / Browser
-                          </button>
-                        ) : (
-                          <button
-                            onClick={stopShareScreen}
-                            className="w-full py-1.5 bg-red-950 text-red-400 border border-red-800 font-bold rounded text-[10px]"
-                          >
-                            ⏹ Putus Share Screen
-                          </button>
-                        )}
-                      </div>
-                    ) : (
-                      <div className="flex flex-col gap-1">
-                        <span className="text-[9px] text-blue-400 font-semibold mb-1">Unggah Dokumen (PDF):</span>
-                        <input
-                          type="file"
-                          accept="application/pdf"
-                          onChange={handleFileUpload}
-                          className="text-[9px] text-slate-400 cursor-pointer w-full"
-                        />
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                {sourceMode === 'pdf-animation' && (
-                  <div className="bg-slate-950 p-2 rounded-xl border border-indigo-500/30 flex flex-col gap-2">
-                    <span className="text-[9px] text-indigo-400 font-bold uppercase px-0.5">🎨 Tema Latar:</span>
-                    <div className="grid grid-cols-2 gap-1">
-                      {STUDIO_THEMES.map((theme) => (
-                        <button
-                          key={theme.id}
-                          onClick={() => setActiveTheme(theme)}
-                          style={{ borderColor: activeTheme.id === theme.id ? theme.accentColor : "transparent" }}
-                          className={`p-1.5 rounded border text-[10px] font-semibold text-left transition-all bg-slate-900 hover:bg-slate-800 ${activeTheme.id === theme.id ? 'text-white border-2' : 'text-slate-400'}`}
-                        >
-                          <div className="flex items-center gap-1.5">
-                            <span className="w-2.5 h-2.5 rounded-full inline-block" style={{ background: `linear-gradient(135deg, ${theme.bgGradientStart}, ${theme.bgGradientEnd})` }} />
-                            <span className="truncate">{theme.name}</span>
-                          </div>
-                        </button>
-                      ))}
-                    </div>
-
-                    <div className="border-t border-slate-800 pt-2 flex flex-col gap-1">
-                      <span className="text-[9px] text-slate-400 font-semibold">🖼️ Unggah Background:</span>
-                      <input type="file" accept="image/*" onChange={handleBgImageUpload} className="text-[9px] text-slate-400 cursor-pointer w-full" />
-                    </div>
-                  </div>
-                )}
-
-                {/* Kontrol Kamera & Visibilitas Frame */}
-                <div className="flex flex-col gap-2 border-b border-slate-800 pb-3">
-                  <label className="text-[9px] text-slate-400 font-bold uppercase">Kamera & Frame:</label>
-                  <select
-                    value={selectedCamera}
-                    onChange={(e) => handleCameraChange(e.target.value)}
-                    className="w-full py-1 px-2 bg-slate-950 text-slate-300 border border-slate-800 rounded text-[10px] font-medium focus:outline-none focus:border-blue-500 cursor-pointer"
-                  >
-                    {videoDevices.map((device) => (
-                      <option key={device.deviceId} value={device.deviceId}>{device.label || `Kamera ${videoDevices.indexOf(device) + 1}`}</option>
-                    ))}
-                  </select>
-
-                  <div className="grid grid-cols-2 gap-1.5">
-                    <button
-                      onClick={toggleCamera}
-                      className={`py-2 px-2 rounded-lg text-[10px] font-bold transition-all ${isCamOn ? "bg-emerald-600 text-white hover:bg-emerald-500" : "bg-red-950 border border-red-700 text-red-400 hover:bg-red-900"}`}
-                    >
-                      {isCamOn ? "📹 Cam: ON" : "🚫 Cam: OFF"}
-                    </button>
-
-                    <button
-                      onClick={toggleCamFrameVisibility}
-                      className={`py-2 px-2 rounded-lg text-[10px] font-bold transition-all ${showCamFrame ? "bg-sky-600 text-white hover:bg-sky-500" : "bg-slate-800 border border-slate-600 text-slate-300 hover:bg-slate-700"}`}
-                    >
-                      {showCamFrame ? "👁️ Tampil" : "🙈 Sembunyi"}
-                    </button>
-                  </div>
-                </div>
-
-                {/* Papan Tulis */}
-                <button
-                  onClick={() => setShowWhiteboard(!showWhiteboard)}
-                  className={`py-2 px-2 rounded-lg font-semibold border text-[11px] flex items-center justify-center gap-1.5 ${showWhiteboard ? "bg-amber-600 border-amber-400 text-white" : "bg-slate-800 border-slate-700 text-slate-300"}`}
-                >
-                  {showWhiteboard ? "Papan Tulis: AKTIF" : "✏️ Buka Papan Tulis"}
-                </button>
-
-                {showWhiteboard && (
-                  <div className="flex flex-col gap-1.5 bg-slate-950 p-2 rounded-lg border border-amber-500/30">
-                    <div className="flex gap-1 justify-center">
-                      <button
-                        onClick={() => setIsEraser(false)}
-                        className={`px-2 py-0.5 rounded text-[9px] font-bold ${!isEraser ? "bg-amber-500 text-slate-950" : "bg-slate-800 text-slate-400"}`}
-                      >
-                        Spidol
-                      </button>
-                      <button
-                        onClick={() => setIsEraser(true)}
-                        className={`px-2 py-0.5 rounded text-[9px] font-bold ${isEraser ? "bg-amber-500 text-slate-950" : "bg-slate-800 text-slate-400"}`}
-                      >
-                        Hapus
-                      </button>
-                    </div>
-                    <button
-                      onClick={() => whiteboardCanvasRef.current?.getContext("2d")?.clearRect(0, 0, 1280, 720)}
-                      className="w-full py-0.5 bg-red-950/40 text-red-400 text-[9px] rounded border border-red-900/30"
-                    >
-                      Reset Halaman
-                    </button>
-                  </div>
-                )}
-
-                {/* Daftar Hasil Rekaman */}
-                <div className="flex flex-col gap-2 flex-1">
-                  <div className="text-[10px] text-green-400 font-bold uppercase border-b border-slate-800 pb-1">🎬 Hasil Perekaman</div>
-                  {recordingsList.map((video) => {
-                    const isMp4 = video.blob.type.includes("mp4");
-                    const ext = isMp4 ? "mp4" : "webm";
-
-                    return (
-                      <div key={video.id} className="bg-slate-950 p-2 rounded-xl border border-slate-800 flex flex-col gap-1.5">
-                        <div className="flex justify-between items-center">
-                          <span className="text-[9px] text-slate-400 font-mono">Jam: {video.timestamp}</span>
-                          <button onClick={() => deleteRecording(video.id)} className="text-[10px] text-red-400 hover:text-red-500 font-bold px-1 rounded">🗑️ Hapus</button>
-                        </div>
-                        <video src={video.url} controls className="w-full aspect-video rounded bg-black" />
-                        <div className="grid grid-cols-3 gap-1 mt-0.5">
-                          <button onClick={() => uploadVideoToBackend(video)} className="py-1 bg-blue-600 hover:bg-blue-500 rounded font-bold text-[9px] text-white">☁️ Server</button>
-                          <button onClick={() => shareRecording(video)} className="py-1 bg-emerald-600 hover:bg-emerald-500 rounded font-bold text-[9px] text-white flex items-center justify-center gap-1">🔗 Bagikan</button>
-                          <a href={video.url} download={`Rekaman-${video.timestamp}.${ext}`} className="py-1 bg-purple-600 hover:bg-purple-500 rounded font-bold text-[9px] text-white text-center flex items-center justify-center">💾 Unduh</a>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {showWhiteboard && (
-            <div style={{ left: `${(wbPos.x / 1280) * 100}%`, top: `${(wbPos.y / 720) * 100}%`, width: `${(wbPos.w / 1280) * 100}%`, height: `${(wbPos.h / 720) * 100}%` }} className="absolute z-10 border-2 border-amber-500 bg-slate-900/90 rounded-xl overflow-hidden flex flex-col shadow-2xl">
-              <div onMouseDown={(e) => handleMouseDown("wb", e)} className="bg-amber-600/30 border-b border-amber-500/40 px-3 py-1 cursor-move text-[11px] text-amber-300 font-semibold">✋ Geser Papan Tulis</div>
-              <canvas ref={whiteboardCanvasRef} width={wbPos.w} height={wbPos.h} onMouseDown={startDrawing} onMouseUp={() => setIsDrawing(false)} onMouseMove={draw} onMouseLeave={() => setIsDrawing(false)} className="w-full h-full cursor-crosshair" />
-            </div>
-          )}
-
-          {/* Frame Kamera Hanya Muncul Jika isCamOn && showCamFrame === true */}
-          {isCamOn && showCamFrame && (
-            <div
-              onMouseDown={(e) => handleMouseDown("cam", e)}
-              style={{ left: `${(camPos.x / 1280) * 100}%`, top: `${(camPos.y / 720) * 100}%`, width: `${(CAM_WIDTH / 1280) * 100}%`, height: `${(CAM_HEIGHT / 720) * 100}%` }}
-              className="absolute z-20 cursor-move border-2 border-sky-400 rounded-2xl overflow-hidden shadow-2xl bg-slate-950 flex flex-col justify-center items-center"
-            >
-              <div className="w-full h-full relative">
-                <video ref={webcamVideoRef} className="w-full h-full object-cover pointer-events-none rounded-2xl" autoPlay playsInline muted />
-              </div>
-            </div>
-          )}
-
-          {/* Baris Tombol Utama di Pojok Kiri Atas Layar */}
-          <div className="absolute top-4 left-4 z-30 flex flex-wrap items-center gap-2">
-            {!recording ? (
-              <button
-                onClick={startRecording}
-                className="px-4 py-2 bg-red-600 text-white font-bold rounded-xl text-xs flex items-center gap-2 transition hover:bg-red-500 shadow-lg"
-              >
-                🔴 Mulai Rekam Video
-              </button>
-            ) : (
-              <button
-                onClick={() => {
-                  mediaRecorderRef.current?.stop();
-                  setRecording(false);
-                }}
-                className="px-4 py-2 bg-slate-900 text-red-400 border border-red-500 font-bold rounded-xl text-xs transition hover:bg-slate-800 animate-pulse shadow-lg"
-              >
-                ⏹ Selesai Rekam
-              </button>
-            )}
-
-            {!isSharing ? (
-              <button
-                onClick={startShareScreen}
-                className="px-4 py-2 bg-sky-600 text-white font-bold rounded-xl text-xs flex items-center gap-2 transition hover:bg-sky-500 shadow-lg"
-              >
-                🖥️ Pilih Layar / Browser
-              </button>
-            ) : (
-              <button
-                onClick={stopShareScreen}
-                className="px-4 py-2 bg-slate-900 text-sky-400 border border-sky-500 font-bold rounded-xl text-xs flex items-center gap-2 transition hover:bg-slate-800 shadow-lg"
-              >
-                🔄 Ganti / Stop Layar
-              </button>
-            )}
-          </div>
-
-        </div>
-      </div>
-    </main>
-  );
-}
+        const
