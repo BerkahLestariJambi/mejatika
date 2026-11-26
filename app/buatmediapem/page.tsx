@@ -645,7 +645,7 @@ export default function StudioHybridPresenter() {
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillText(
-        "Aplikasi Gratis Karya Siswa Sanpio Peminatan Informatika • Full HD 1080p",
+        "",
         CANVAS_W / 2,
         CANVAS_H - (footerH / 2)
       );
